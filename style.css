@@ -66,3 +66,5 @@ body.recording #shutter i{border-radius:12px;transform:scale(.55)}
 .tg button{padding:6px 10px;border-radius:12px;background:#1b1b1d;color:var(--dim);font-size:11px}
 .tg button.on{color:var(--acc)}
 #looks em{flex:none;align-self:center;font-style:normal;font-size:10px;letter-spacing:.2em;color:#fff5;padding:0 2px 0 6px}
+#fp{position:absolute;width:72px;height:72px;margin:-36px 0 0 -36px;border:1.5px solid #fff;border-radius:50%;opacity:0;transition:opacity .3s;pointer-events:none;box-shadow:0 0 0 1px #0005}
+#fp.on{opacity:1}

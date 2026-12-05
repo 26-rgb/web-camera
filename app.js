@@ -77,38 +77,43 @@ const tex=mkTex(0),mtex=mkTex(1);
 gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
 const U=n=>gl.getUniformLocation(pr,n);gl.uniform1i(U('t'),0);gl.uniform1i(U('m'),1);
 
-/* 人物マスク(初期値は中央が楕円状に残るフォールバック) */
-function fallbackMask(){const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');
- const g=x.createRadialGradient(32,34,8,32,34,30);g.addColorStop(0,'#fff');g.addColorStop(.7,'#fff');g.addColorStop(1,'#000');x.fillStyle=g;x.fillRect(0,0,64,64);
- gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,mtex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c)}
-fallbackMask();
-let seg=null,segTried=false,lastSeg=0;
+/* ピント対象マスク: タップした物体を検出(失敗時は円形フォールバック) */
+let seg=null,segTried=false,lastSeg=0,fp={x:.5,y:.5},usx=1,usy=1;
+function upMask(f){gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,mtex);f()}
+function imgPt(){let x=fp.x;if(facing==='user')x=1-x;return{x:(x-.5)*usx+.5,y:1-(((1-fp.y)-.5)*usy+.5)}}
+function fallbackMask(){const p=imgPt(),c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),cx=p.x*64,cy=p.y*64;
+ const g=x.createRadialGradient(cx,cy,6,cx,cy,20);g.addColorStop(0,'#fff');g.addColorStop(.6,'#fff');g.addColorStop(1,'#000');
+ x.fillStyle='#000';x.fillRect(0,0,64,64);x.fillStyle=g;x.fillRect(0,0,64,64);
+ upMask(()=>gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c))}
 async function loadSeg(){
- if(segTried)return;segTried=true;toast('人物検出を読み込み中…',6000);
+ if(segTried)return;segTried=true;toast('物体検出を読み込み中…',6000);
  try{const B='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
   const V=await import(B+'/vision_bundle.mjs');const fs=await V.FilesetResolver.forVisionTasks(B+'/wasm');
-  seg=await V.ImageSegmenter.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite',delegate:'GPU'},runningMode:'VIDEO',outputCategoryMask:true,outputConfidenceMasks:false});
-  toast('人物検出 準備完了');
- }catch(e){seg=null;toast('人物検出を読み込めず、中央フォーカス方式で動作します',3500)}}
+  seg=await V.InteractiveSegmenter.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite',delegate:'GPU'},outputCategoryMask:true,outputConfidenceMasks:false});
+  toast('準備完了。ピントを合わせたい物をタップ',2500);
+ }catch(e){seg=null;toast('物体検出を読み込めず、円形フォーカス方式で動作します',3500)}}
 function runSeg(t){
- if(!seg||t-lastSeg<60)return;lastSeg=t;
- try{seg.segmentForVideo(video,performance.now(),r=>{const m=r.categoryMask,a=m.getAsUint8Array(),w=m.width,hh=m.height;
-  let ce=0,ou=0,nc=0,no=0;for(let y=0;y<hh;y+=8)for(let x=0;x<w;x+=8){const on=a[y*w+x]?1:0,ins=x>w*.3&&x<w*.7&&y>hh*.3&&y<hh*.7;if(ins){ce+=on;nc++}else{ou+=on;no++}}
-  const inv=ce/nc<ou/no,o=new Uint8Array(w*hh);for(let i=0;i<o.length;i++)o[i]=(a[i]?1:0)^(inv?1:0)?255:0;
-  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,mtex);gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,w,hh,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,o);m.close()})}catch(e){}}
+ if(!seg||t-lastSeg<150)return;lastSeg=t;const p=imgPt();
+ try{seg.segment(video,{keypoint:{x:p.x,y:p.y}},r=>{const m=r.categoryMask,a=m.getAsUint8Array(),w=m.width,hh=m.height;
+  const k=Math.min(w-1,Math.max(0,Math.round(p.x*w)))+Math.min(hh-1,Math.max(0,Math.round(p.y*hh)))*w;
+  const inv=!a[k],o=new Uint8Array(w*hh);for(let i=0;i<o.length;i++)o[i]=(a[i]?1:0)^(inv?1:0)?255:0;
+  upMask(()=>gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,w,hh,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,o));m.close()})}catch(e){}}
 
 /* ---------- 状態 ---------- */
-const ASPECTS=[['3:4',3/4],['9:16',9/16],['1:1',1],['16:9',16/9],['2.39:1 シネマ',2.39]];
-let ai=0,zoom=1,facing='environment',stream=null,mode='photo',timer=0,gridI=0,rec=null,chunks=[],recT=0,lastURL='',bokI=0,histOn=true,zebraOn=true,lvOn=false,fn=0,cw=0,ch=0,zk=1;
+const ASPECTS=[['3:4',3/4],['4:3',4/3],['9:16',9/16],['16:9',16/9],['1:1',1],['A4縦',1/Math.SQRT2],['A4横',Math.SQRT2],['2.39:1 シネマ',2.39]];
+let ai=0,zoom=1,facing='environment',stream=null,mode='photo',timer=0,gridI=0,rec=null,chunks=[],recT=0,lastURL='',bokI=0,histOn=true,zebraOn=false,lvOn=false,fn=0,cw=0,ch=0,zk=1;
 const ZOOMS=[1,1.5,2,3],TIMERS=[0,3,10],GRIDS=['off','thirds','golden','center'],BOK=[0,.012,.022,.035],BOKL=['OFF','弱','中','強'];
 
 function draw(t,zb){
  const E=eff();gl.viewport(0,0,cv.width,cv.height);
- gl.uniform2f(U('uS'),(cw/zk)/video.videoWidth/zoom,(ch/zk)/video.videoHeight/zoom);gl.uniform2f(U('res'),cv.width,cv.height);
+ usx=(cw/zk)/video.videoWidth/zoom;usy=(ch/zk)/video.videoHeight/zoom;gl.uniform2f(U('uS'),usx,usy);gl.uniform2f(U('res'),cv.width,cv.height);
  gl.uniform1f(U('mir'),facing==='user'?1:0);gl.uniform1f(U('time'),(t%1000)/1000);
  for(const k of NUM)gl.uniform1f(U(k),E[k]);
  gl.uniform3fv(U('sh'),E.sh);gl.uniform3fv(U('hi'),E.hi);gl.uniform1f(U('bok'),BOK[bokI]);gl.uniform1f(U('zb'),zb?1:0);
  gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+const gridEl=$('#grid');let gk='';
+function fitGrid(){const r=cv.getBoundingClientRect(),v=vf.getBoundingClientRect(),k=[r.left-v.left,r.top-v.top,r.width,r.height].map(Math.round).join();
+ if(k===gk)return;gk=k;const q=k.split(',');gridEl.style.cssText=`inset:auto;left:${q[0]}px;top:${q[1]}px;width:${q[2]}px;height:${q[3]}px`}
 function frame(t){
  requestAnimationFrame(frame);if(video.readyState<2)return;
  const vw=video.videoWidth,vh=video.videoHeight,a=ASPECTS[ai][1];
@@ -118,7 +123,7 @@ function frame(t){
  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,video);
  if(bokI)runSeg(t);
  if(histOn&&fn++%6===0){draw(t,false);hist()}
- draw(t,zebraOn&&!rec)}
+ draw(t,zebraOn&&!rec);fitGrid()}
 
 /* ---------- ヒストグラム ---------- */
 const hc=$('#hist'),hx=hc.getContext('2d'),sm=document.createElement('canvas');sm.width=sm.height=64;
@@ -168,7 +173,7 @@ function tg(label,init,f){const b=document.createElement('button');let on=init;c
 const needPerm=typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function';
 lvOn=!needPerm&&typeof DeviceOrientationEvent!=='undefined';
 tg('ヒストグラム',true,v=>(histOn=v,hc.style.display=v?'block':'none',v));
-tg('ハイライト警告',true,v=>(zebraOn=v,v));
+tg('ハイライト警告',false,v=>(zebraOn=v,v));
 tg('水平器',lvOn,async v=>{if(v&&needPerm){try{if(await DeviceOrientationEvent.requestPermission()!=='granted')return false}catch(e){return false}}
  lvOn=v;if(!v){lv.style.display=bub.style.display='none'}return v});
 const SL=[['exp','露出',-1.5,1.5,.05],['con','コントラスト',-.5,.8,.01],['sat','彩度',-1,1,.01],['temp','色温度',-.3,.3,.01],['vig','ビネット',-.5,.5,.01],['grain','グレイン',-.2,.4,.01],['glow','ハレーション',-.5,1,.01],['fade','黒の持ち上げ',-.1,.3,.005]];
@@ -184,9 +189,11 @@ $('#bAspect').onclick=e=>{ai=(ai+1)%ASPECTS.length;e.currentTarget.lastElementCh
 $('#bZoom').onclick=e=>{zoom=ZOOMS[(ZOOMS.indexOf(zoom)+1)%ZOOMS.length];e.currentTarget.lastElementChild.textContent=zoom+'×'};
 $('#bTimer').onclick=e=>{timer=TIMERS[(TIMERS.indexOf(timer)+1)%TIMERS.length];e.currentTarget.lastElementChild.textContent=timer?timer+'s':'OFF'};
 $('#bGrid').onclick=e=>{gridI=(gridI+1)%GRIDS.length;$('#grid').className=GRIDS[gridI]==='off'?'':GRIDS[gridI];e.currentTarget.lastElementChild.textContent=GRIDS[gridI].toUpperCase()};
-$('#bBok').onclick=e=>{bokI=(bokI+1)%BOK.length;e.currentTarget.lastElementChild.textContent=BOKL[bokI];if(bokI)loadSeg()};
+$('#bBok').onclick=e=>{bokI=(bokI+1)%BOK.length;e.currentTarget.lastElementChild.textContent=BOKL[bokI];if(bokI){loadSeg();fp={x:.5,y:.5};if(!seg)fallbackMask();showFP(vf.clientWidth/2,vf.clientHeight/2,true);toast('ピントを合わせたい物をタップ',2200)}};
 document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>{if(rec)return;mode=b.dataset.m;document.body.classList.toggle('video',mode==='video');document.querySelectorAll('#modes button').forEach(x=>x.classList.toggle('on',x===b))});
 
+const fpEl=$('#fp');let fpT;
+function showFP(x,y,local){const r=vf.getBoundingClientRect();fpEl.style.left=(local?x:x-r.left)+'px';fpEl.style.top=(local?y:y-r.top)+'px';fpEl.classList.add('on');clearTimeout(fpT);fpT=setTimeout(()=>fpEl.classList.remove('on'),1600)}
 /* タップ=露出点/ピント、縦ドラッグ=露出補正、横スワイプ=ルック切替 */
 const ae=$('#ae');let pd=null,aeT;
 function showAE(x,y){const r=vf.getBoundingClientRect();ae.style.left=x-r.left+'px';ae.style.top=y-r.top+'px';ae.textContent='☀ '+(ev>=0?'+':'')+ev.toFixed(1)+' EV';ae.classList.add('on');clearTimeout(aeT);aeT=setTimeout(()=>ae.classList.remove('on'),2200)}
@@ -195,7 +202,7 @@ vf.onpointermove=e=>{if(!pd)return;const dx=e.clientX-pd.x,dy=e.clientY-pd.y;
  if(!pd.dir&&Math.max(Math.abs(dx),Math.abs(dy))>12)pd.dir=Math.abs(dy)>Math.abs(dx)?'v':'h';
  if(pd.dir==='v'){ev=Math.max(-2,Math.min(2,pd.ev0-dy/80));showAE(pd.x,pd.y)}};
 vf.onpointerup=e=>{if(!pd)return;const dx=e.clientX-pd.x;
- if(!pd.dir){showAE(pd.x,pd.y);const r=cv.getBoundingClientRect();let px=(pd.x-r.left)/r.width;if(facing==='user')px=1-px;
+ if(!pd.dir){const r=cv.getBoundingClientRect();if(bokI){fp={x:Math.max(0,Math.min(1,(pd.x-r.left)/r.width)),y:Math.max(0,Math.min(1,(pd.y-r.top)/r.height))};if(!seg)fallbackMask();showFP(pd.x,pd.y)}else showAE(pd.x,pd.y);let px=(pd.x-r.left)/r.width;if(facing==='user')px=1-px;
   try{stream.getVideoTracks()[0].applyConstraints({advanced:[{pointsOfInterest:[{x:px,y:(pd.y-r.top)/r.height}]}]}).catch(()=>{})}catch(_){}}
  else if(pd.dir==='h'&&Math.abs(dx)>70)setLook((look+(dx<0?1:-1)+LOOKS.length)%LOOKS.length);
  pd=null};
@@ -221,4 +228,4 @@ $('#shutter').onclick=async()=>{
  rec.start(500);document.body.classList.add('recording');$('#rec').classList.add('on');
  const t0=Date.now();recT=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('#rec b').textContent=String(s/60|0).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},250)};
 
-setLook(look);start();requestAnimationFrame(frame);
+fallbackMask();setLook(look);start();requestAnimationFrame(frame);

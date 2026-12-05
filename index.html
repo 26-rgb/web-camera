@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#000">
+<title>CineCam</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <button id="bGrid" title="グリッド">▦ <span>OFF</span></button>
+    <button id="bAspect" title="画角">▭ <span>9:16</span></button>
+    <button id="bTimer" title="タイマー">⏱ <span>OFF</span></button>
+    <button id="bZoom" title="ズーム">🔍 <span>1×</span></button>
+  </header>
+  <main id="vf">
+    <canvas id="gl"></canvas>
+    <div id="grid"></div>
+    <div id="count"></div>
+    <div id="flash"></div>
+    <div id="rec"><i></i><b>00:00</b></div>
+    <div id="lookName"></div>
+  </main>
+  <section id="panel" hidden></section>
+  <nav id="looks"></nav>
+  <footer>
+    <button id="bThumb" class="thumb" title="最新の作品"></button>
+    <div class="center">
+      <div id="modes"><button data-m="photo" class="on">写真</button><button data-m="video">動画</button></div>
+      <button id="shutter" aria-label="シャッター"><i></i></button>
+    </div>
+    <div class="side">
+      <button id="bAdj" title="調整">☰</button>
+      <button id="bFlip" title="カメラ切替">⟲</button>
+    </div>
+  </footer>
+  <div id="msg"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

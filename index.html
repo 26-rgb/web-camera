@@ -13,6 +13,7 @@
     <button id="bGrid" title="グリッド">▦ <span>OFF</span></button>
     <button id="bAspect" title="画角">▭ <span>9:16</span></button>
     <button id="bTimer" title="タイマー">⏱ <span>OFF</span></button>
+    <button id="bBok" title="ポートレート">👤 <span>OFF</span></button>
     <button id="bZoom" title="ズーム">🔍 <span>1×</span></button>
   </header>
   <main id="vf">
@@ -22,8 +23,13 @@
     <div id="flash"></div>
     <div id="rec"><i></i><b>00:00</b></div>
     <div id="lookName"></div>
+    <canvas id="hist" width="120" height="56"></canvas>
+    <div id="lv"><i></i><u></u><u></u></div><div id="bub"><s></s></div>
+    <div id="ae"></div>
+    <div id="toast"></div>
   </main>
-  <section id="panel" hidden></section>
+  <section id="panel" hidden><div id="tgs"></div></section>
+  <div id="strength"><span>ルックの強さ</span><input type="range" id="str" min="0" max="100" value="100"><b id="strV">100</b></div>
   <nav id="looks"></nav>
   <footer>
     <button id="bThumb" class="thumb" title="最新の作品"></button>
